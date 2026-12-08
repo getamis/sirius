@@ -5,11 +5,6 @@ import (
 
 	_ "github.com/go-sql-driver/mysql"
 	"github.com/stretchr/testify/assert"
-
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/credentials"
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/dynamodb"
 )
 
 func TestNewDynamodbContainer(t *testing.T) {
@@ -20,13 +15,7 @@ func TestNewDynamodbContainer(t *testing.T) {
 	err = container.Start()
 	assert.NoError(t, err)
 
-	sess := session.Must(session.NewSession(&aws.Config{
-		Region:      aws.String(options.Region),
-		Endpoint:    aws.String(options.Endpoint()),
-		Credentials: credentials.NewStaticCredentials("FAKE", "FAKE", "FAKE"),
-	}))
-
-	ddb := dynamodb.New(sess)
+	ddb := options.NewClient()
 	assert.NotNil(t, ddb)
 
 	err = container.Teardown()

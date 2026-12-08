@@ -1,14 +1,14 @@
 package test
 
 import (
+	"context"
 	"net"
 	"os"
 	"time"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/credentials"
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 
 	"github.com/getamis/sirius/log"
 )
@@ -25,12 +25,12 @@ func (o DynamodbOptions) Endpoint() string {
 	return "http://" + net.JoinHostPort(o.Host, o.Port)
 }
 
-func (o DynamodbOptions) MustNewSession() *session.Session {
-	return session.Must(session.NewSession(&aws.Config{
-		Region:      aws.String(o.Region),
-		Endpoint:    aws.String(o.Endpoint()),
-		Credentials: credentials.NewStaticCredentials("FAKE", "FAKE", "FAKE"),
-	}))
+func (o DynamodbOptions) NewClient() *dynamodb.Client {
+	return dynamodb.New(dynamodb.Options{
+		Region:       o.Region,
+		BaseEndpoint: aws.String(o.Endpoint()),
+		Credentials:  credentials.NewStaticCredentialsProvider("FAKE", "FAKE", "FAKE"),
+	})
 }
 
 // UpdateHostFromContainer updates the mysql host field according to the current environment
@@ -75,24 +75,23 @@ func (container *DynamodbContainer) Teardown() error {
 		return container.Container.Stop()
 	}
 
-	sess := container.Options.MustNewSession()
-	svc := dynamodb.New(sess)
+	ctx := context.Background()
+	svc := container.Options.NewClient()
 
-	input := &dynamodb.ListTablesInput{}
-	result, err := svc.ListTables(input)
+	result, err := svc.ListTables(ctx, &dynamodb.ListTablesInput{})
 	if err != nil {
 		return err
 	}
 
 	for _, n := range result.TableNames {
-		log.Debug("Deleting dynamodb table", "table", *n)
-		out, err := svc.DeleteTable(&dynamodb.DeleteTableInput{
-			TableName: n,
+		log.Debug("Deleting dynamodb table", "table", n)
+		out, err := svc.DeleteTable(ctx, &dynamodb.DeleteTableInput{
+			TableName: aws.String(n),
 		})
 		if err != nil {
 			log.Error("Failed to delete dynamodb table", "err", err)
 		} else {
-			log.Debug("Deleted", "output", out.String())
+			log.Debug("Deleted", "table", aws.ToString(out.TableDescription.TableName))
 		}
 	}
 
@@ -149,10 +148,7 @@ func NewDynamodbHealthChecker(options DynamodbOptions) ContainerCallback {
 
 		return retry(10, 1*time.Second, func() error {
 			log.Debug("Checking dynamodb status", "endpoint", options.Endpoint(), "region", options.Region)
-			sess := options.MustNewSession()
-			svc := dynamodb.New(sess)
-			input := &dynamodb.ListTablesInput{}
-			_, err := svc.ListTables(input)
+			_, err := options.NewClient().ListTables(context.Background(), &dynamodb.ListTablesInput{})
 			return err
 		})
 	}
